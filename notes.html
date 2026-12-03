@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="卡片笔记">
+<meta name="theme-color" content="#6366f1">
+<title>卡片笔记 · OneNote 式分级笔记</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{
+  --primary:#6366f1;--primary-dark:#4f46e5;--primary-soft:#eef2ff;
+  --bg:#f5f6fa;--card:#ffffff;--text:#1e293b;--muted:#64748b;
+  --border:#e2e8f0;--shadow:0 1px 3px rgba(15,23,42,.07),0 1px 2px rgba(15,23,42,.04);
+  --shadow-lg:0 12px 32px rgba(15,23,42,.14);
+  --sidebar-w:262px;
+  --safe-t:env(safe-area-inset-top,0px);--safe-b:env(safe-area-inset-bottom,0px);
+}
+@media(prefers-color-scheme:dark){
+  :root{--bg:#0f1117;--card:#1a1d27;--text:#e8eaf1;--muted:#98a2b8;--border:#2c3142;--primary-soft:#252a45;--shadow:0 1px 3px rgba(0,0,0,.3);--shadow-lg:0 12px 32px rgba(0,0,0,.45)}
+}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.55;-webkit-font-smoothing:antialiased;font-size:15px}
+button,input,textarea{font-family:inherit}
+button{cursor:pointer}
+
+/* ---------- Loading ---------- */
+#loadingOverlay{position:fixed;inset:0;background:var(--bg);z-index:9999;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px}
+.spinner{width:38px;height:38px;border:3px solid var(--primary-soft);border-top-color:var(--primary);border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#loadingOverlay p{font-size:13px;color:var(--muted)}
+
+/* ---------- Login ---------- */
+#authScreen{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;padding:20px;background:linear-gradient(135deg,#6366f1,#8b5cf6)}
+.auth-card{width:100%;max-width:370px;background:var(--card);border-radius:22px;padding:36px 28px 28px;box-shadow:var(--shadow-lg)}
+.auth-logo{width:70px;height:70px;border-radius:19px;margin:0 auto 16px;display:flex;align-items:center;justify-content:center;font-size:36px;background:linear-gradient(135deg,#6366f1,#a855f7);box-shadow:0 8px 22px rgba(99,102,241,.35)}
+.auth-card h1{font-size:22px;text-align:center;margin-bottom:6px}
+.auth-sub{text-align:center;font-size:13px;color:var(--muted);margin-bottom:26px}
+.field{margin-bottom:15px}
+.field label{display:block;font-size:13px;font-weight:600;color:var(--muted);margin-bottom:6px}
+.field input{width:100%;padding:12px 14px;border:1.5px solid var(--border);border-radius:11px;background:var(--bg);color:var(--text);font-size:16px;outline:none}
+.field input:focus{border-color:var(--primary)}
+.btn{border:none;border-radius:10px;padding:11px 18px;font-size:14px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:.18s}
+.btn:active{transform:scale(.97)}
+.btn-primary{background:var(--primary);color:#fff}
+.btn-primary:hover{background:var(--primary-dark)}
+.btn-ghost{background:var(--bg);color:var(--muted);border:1px solid var(--border)}
+.btn-block{width:100%;padding:13px;font-size:16px}
+.auth-err{color:#dc2626;font-size:13px;text-align:center;min-height:20px;margin-top:10px}
+.auth-hint{font-size:12px;color:var(--muted);text-align:center;line-height:1.7;margin-top:16px}
+
+/* ---------- Layout ---------- */
+#app{display:none;min-height:100vh;padding-top:var(--safe-t)}
+.app-header{position:sticky;top:0;z-index:60;height:58px;padding:0 16px;display:flex;align-items:center;gap:10px;background:var(--card);border-bottom:1px solid var(--border);box-shadow:var(--shadow)}
+.icon-btn{width:36px;height:36px;border:none;border-radius:9px;background:var(--bg);color:var(--text);display:inline-flex;align-items:center;justify-content:center;font-size:17px;transition:.15s}
+.icon-btn:hover{background:var(--primary-soft);color:var(--primary)}
+.brand{font-size:17px;font-weight:700;display:flex;align-items:center;gap:8px;white-space:nowrap}
+.brand small{font-size:12px;font-weight:400;color:var(--muted);margin-left:4px}
+.header-spacer{flex:1}
+.layout{display:flex;align-items:stretch;min-height:calc(100vh - 58px)}
+.sidebar{width:var(--sidebar-w);flex:0 0 var(--sidebar-w);background:var(--card);border-right:1px solid var(--border);padding:18px 12px calc(20px + var(--safe-b));display:flex;flex-direction:column;gap:20px;position:sticky;top:58px;height:calc(100vh - 58px);overflow-y:auto}
+.side-heading{display:flex;align-items:center;justify-content:space-between;padding:0 8px 8px;font-size:12px;font-weight:700;letter-spacing:.06em;color:var(--muted)}
+.side-heading button{width:26px;height:26px;border:none;border-radius:7px;background:var(--primary-soft);color:var(--primary);font-size:17px;line-height:1}
+.side-item{width:100%;text-align:left;border:none;background:transparent;color:var(--text);padding:10px 12px;border-radius:10px;font-size:14px;display:flex;align-items:center;gap:9px;margin-bottom:3px;transition:.15s}
+.side-item:hover{background:var(--bg)}
+.side-item.active{background:var(--primary-soft);color:var(--primary);font-weight:600}
+.side-item .si-icon{font-size:17px;width:20px;text-align:center}
+.side-item .si-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side-item .si-count{font-size:12px;color:var(--muted);font-weight:400}
+.side-foot{margin-top:auto;padding:12px 8px 0;border-top:1px solid var(--border);font-size:11px;color:var(--muted);line-height:1.6}
+.main{flex:1;min-width:0;padding:22px 26px calc(60px + var(--safe-b));max-width:1100px;margin:0 auto;width:100%}
+.toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:18px}
+.crumb{font-size:13px;color:var(--muted);flex:1;min-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.crumb b{color:var(--text);font-weight:600}
+.search-box{display:none;margin-bottom:16px}
+.search-box.show{display:block}
+.search-box input{width:100%;padding:12px 16px;border:1.5px solid var(--border);border-radius:11px;background:var(--card);color:var(--text);outline:none;font-size:15px}
+.search-box input:focus{border-color:var(--primary)}
+.hint{font-size:13px;color:var(--muted);margin:-6px 0 16px}
+.setup-tip{background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;padding:14px 16px;border-radius:12px;font-size:13px;line-height:1.7;margin-bottom:18px}
+@media(prefers-color-scheme:dark){.setup-tip{background:#3a2a15;border-color:#7c531f;color:#fed7aa}}
+.empty{text-align:center;padding:80px 20px;color:var(--muted)}
+.empty .e-icon{font-size:52px;margin-bottom:12px}
+.empty h3{font-size:17px;color:var(--text);margin-bottom:6px}
+.empty p{font-size:13px}
+
+/* ---------- Cards ---------- */
+.node{position:relative;margin-bottom:14px;--bar:#6366f1;--soft:#eef2ff}
+.node-main{background:var(--card);border:1px solid var(--border);border-left:4px solid var(--bar);border-radius:13px;box-shadow:var(--shadow);overflow:hidden}
+.node-head{display:flex;align-items:center;gap:8px;padding:10px 12px;background:var(--soft);border-bottom:1px solid var(--border)}
+.fold-btn{width:24px;height:24px;flex:0 0 24px;border:none;background:transparent;color:var(--muted);font-size:13px;transition:transform .15s;border-radius:6px}
+.fold-btn:hover{background:rgba(0,0,0,.05)}
+.node.collapsed>.node-main .fold-btn{transform:rotate(-90deg)}
+.node-icon{border:none;background:transparent;font-size:19px;padding:2px;border-radius:7px;line-height:1}
+.node-icon:hover{background:rgba(0,0,0,.06)}
+.title-input{flex:1;min-width:0;border:none;background:transparent;color:var(--text);font-size:15px;font-weight:700;outline:none;padding:4px 2px}
+.title-input:focus{background:var(--card);border-radius:6px;box-shadow:0 0 0 1px var(--bar)}
+.child-count{font-size:11px;color:var(--muted);background:var(--card);padding:2px 7px;border-radius:20px;white-space:nowrap}
+.node-actions{display:flex;gap:3px;flex-shrink:0}
+.node-actions button{width:28px;height:28px;border:none;border-radius:7px;background:transparent;color:var(--muted);font-size:14px;display:inline-flex;align-items:center;justify-content:center}
+.node-actions button:hover{background:rgba(0,0,0,.07);color:var(--text)}
+.node-actions button[data-act="delete"]:hover{background:#fee2e2;color:#dc2626}
+.node-body{padding:10px 14px 8px}
+.format-bar{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:8px;padding-bottom:8px;border-bottom:1px dashed var(--border)}
+.format-bar button{min-width:28px;height:26px;padding:0 7px;border:none;border-radius:6px;background:var(--bg);color:var(--muted);font-size:12px}
+.format-bar button:hover{background:var(--primary-soft);color:var(--primary)}
+.editor{min-height:42px;outline:none;font-size:14px;line-height:1.75;color:var(--text);word-break:break-word}
+.editor:empty:before{content:attr(data-placeholder);color:var(--muted);opacity:.65}
+.editor ul,.editor ol{padding-left:22px;margin:6px 0}
+.editor li{margin:2px 0}
+.editor b,.editor strong{font-weight:700}
+.save-row{display:flex;align-items:center;justify-content:flex-end;gap:10px;margin-top:8px;padding-top:6px;border-top:1px dashed var(--border);font-size:11px;color:var(--muted)}
+.save-state.saving{color:var(--primary)}
+.save-state.error{color:#dc2626}
+.children{margin:8px 0 0 20px;padding-left:16px;border-left:2px solid var(--bar);border-radius:0 0 0 8px;opacity:.98}
+.node.collapsed>.children{display:none}
+.search-path{font-size:11px;color:var(--primary);background:var(--primary-soft);display:inline-block;padding:2px 8px;border-radius:6px;margin-bottom:6px}
+
+/* ---------- Modal / Toast ---------- */
+.modal{position:fixed;inset:0;z-index:300;background:rgba(15,23,42,.45);display:none;align-items:center;justify-content:center;padding:20px}
+.modal.show{display:flex}
+.modal-card{width:100%;max-width:420px;background:var(--card);border-radius:18px;padding:22px;box-shadow:var(--shadow-lg)}
+.modal-card h3{font-size:17px;margin-bottom:16px}
+.pick-label{font-size:12px;font-weight:600;color:var(--muted);margin:14px 0 8px}
+.emoji-grid{display:grid;grid-template-columns:repeat(8,1fr);gap:6px}
+.emoji-grid button{aspect-ratio:1;border:none;border-radius:9px;background:var(--bg);font-size:19px}
+.emoji-grid button.sel{background:var(--primary-soft);box-shadow:0 0 0 2px var(--primary)}
+.color-row{display:flex;gap:9px;flex-wrap:wrap}
+.color-row button{width:30px;height:30px;border-radius:50%;border:3px solid transparent}
+.color-row button.sel{border-color:var(--text)}
+.modal-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
+.modal-err{color:#dc2626;font-size:12px;min-height:18px;text-align:center;margin-top:6px}
+#toast{position:fixed;left:50%;bottom:calc(30px + var(--safe-b));transform:translateX(-50%) translateY(20px);background:#1e293b;color:#fff;padding:11px 18px;border-radius:11px;font-size:13px;z-index:500;opacity:0;pointer-events:none;transition:.25s;max-width:88vw;text-align:center;box-shadow:var(--shadow-lg)}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+/* ---------- Mobile ---------- */
+@media(max-width:800px){
+  .sidebar{position:fixed;left:0;top:58px;bottom:0;height:auto;z-index:80;transform:translateX(-105%);transition:transform .22s;box-shadow:var(--shadow-lg)}
+  .sidebar.open{transform:translateX(0)}
+  .side-mask{position:fixed;inset:58px 0 0;background:rgba(15,23,42,.35);z-index:70;display:none}
+  .side-mask.show{display:block}
+  .main{padding:16px 14px calc(50px + var(--safe-b))}
+  .brand small{display:none}
+  .node-actions button{width:26px;height:26px}
+  .children{margin-left:10px;padding-left:10px}
+  .emoji-grid{grid-template-columns:repeat(6,1fr)}
+}
+</style>
+</head>
+<body>
+
+<div id="loadingOverlay"><div class="spinner"></div><p>正在加载笔记…</p></div>
+
+<!-- 登录 -->
+<div id="authScreen" style="display:none">
+  <div class="auth-card">
+    <div class="auth-logo">📓</div>
+    <h1>卡片笔记</h1>
+    <div class="auth-sub">私人空间 · 分级卡片 · 随时记录</div>
+    <div class="field"><label>登录密码</label><input id="authPassword" type="password" autocomplete="current-password" placeholder="请输入笔记密码"></div>
+    <button class="btn btn-primary btn-block" id="authBtn">进入笔记</button>
+    <div class="auth-err" id="authErr"></div>
+    <div class="auth-hint">初始密码 <b>notes1234</b>，进入后可在右上角 🔑 修改<br>数据保存在同一个 Supabase 数据库</div>
+  </div>
+</div>
+
+<!-- 主界面 -->
+<div id="app">
+  <header class="app-header">
+    <button class="icon-btn" id="menuBtn" title="笔记本列表">☰</button>
+    <div class="brand">📓 卡片笔记 <small>私人笔记</small></div>
+    <div class="header-spacer"></div>
+    <button class="icon-btn" id="searchBtn" title="搜索">🔍</button>
+    <button class="icon-btn" id="changePwBtn" title="修改密码">🔑</button>
+    <button class="icon-btn" id="logoutBtn" title="退出登录">🚪</button>
+  </header>
+
+  <div class="side-mask" id="sideMask"></div>
+  <div class="layout">
+    <aside class="sidebar" id="sidebar">
+      <div>
+        <div class="side-heading">视图</div>
+        <button class="side-item active" data-view="all"><span class="si-icon">📚</span><span class="si-name">全部笔记</span></button>
+        <button class="side-item" data-view="recent"><span class="si-icon">🕘</span><span class="si-name">最近更新</span></button>
+      </div>
+      <div>
+        <div class="side-heading">笔记本 <button id="addRootBtn" title="新建笔记本">＋</button></div>
+        <div id="notebookList"></div>
+      </div>
+      <div class="side-foot">Ctrl / ⌘ + S 立即保存<br>登录状态保留 7 天<br>数据同步至 Supabase</div>
+    </aside>
+
+    <main class="main">
+      <div class="toolbar">
+        <div class="crumb" id="crumb">📚 全部笔记</div>
+        <button class="btn btn-ghost" id="collapseAllBtn">折叠全部</button>
+        <button class="btn btn-primary" id="addBtn">＋ 新建卡片</button>
+      </div>
+      <div class="search-box" id="searchBox"><input id="searchInput" placeholder="搜索标题或正文，输入内容即时筛选…"></div>
+      <div class="hint" id="hint"></div>
+      <div class="setup-tip" id="setupTip" style="display:none"></div>
+      <div id="cardTree"></div>
+    </main>
+  </div>
+</div>
+
+<!-- 图标 / 颜色选择 -->
+<div class="modal" id="styleModal">
+  <div class="modal-card">
+    <h3>设置卡片样式</h3>
+    <div class="pick-label">图标</div>
+    <div class="emoji-grid" id="emojiGrid"></div>
+    <div class="pick-label">标记色</div>
+    <div class="color-row" id="colorRow"></div>
+    <div class="modal-foot"><button class="btn btn-primary" id="styleCloseBtn">完成</button></div>
+  </div>
+</div>
+
+<!-- 修改密码 -->
+<div class="modal" id="pwModal">
+  <div class="modal-card">
+    <h3>修改登录密码</h3>
+    <div class="field"><label>当前密码</label><input id="oldPw" type="password" autocomplete="current-password"></div>
+    <div class="field"><label>新密码（至少 4 位）</label><input id="newPw" type="password" autocomplete="new-password"></div>
+    <div class="field"><label>确认新密码</label><input id="newPw2" type="password" autocomplete="new-password"></div>
+    <div class="modal-err" id="pwErr"></div>
+    <div class="modal-foot"><button class="btn btn-ghost" id="pwCancel">取消</button><button class="btn btn-primary" id="pwSave">确认修改</button></div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+(function(){
+'use strict';
+
+// ==================== 配置 ====================
+var SUPABASE_URL = "https://zotnonwudryjspkkbugl.supabase.co";
+var SUPABASE_ANON_KEY = "sb_publishable_OfgEnMd4ouQ6gY3sXqJ2XQ_95tIEh0Y";
+var SESSION_KEY = 'notes_private_session';
+var SESSION_DAYS = 7;
+var COLORS = {
+  indigo:'#6366f1', blue:'#0ea5e9', green:'#22c55e',
+  amber:'#f59e0b', rose:'#f43f5e', purple:'#a855f7', slate:'#64748b'
+};
+var SOFT = {
+  indigo:'#eef2ff', blue:'#e0f2fe', green:'#dcfce7',
+  amber:'#fef3c7', rose:'#ffe4e6', purple:'#f3e8ff', slate:'#f1f5f9'
+};
+var EMOJIS = ['📝','📓','📚','💡','✅','🎯','📌','🔖','🧠','💼','🏠','💰','🗓️','🔧','❤️','⭐','🚩','☕','✈️','🎨','🩺','👨‍👩‍👧','🛒','🔐'];
+var supabase = null;
+var cards = [], byId = {}, childrenMap = {}, collapsed = {};
+var currentView = 'all', searchQuery = '', styleId = null;
+var saveTimers = {};
+
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function toast(msg){
+  var t=$('toast'); t.textContent=msg; t.classList.add('show');
+  clearTimeout(t._timer); t._timer=setTimeout(function(){ t.classList.remove('show'); },2600);
+}
+function isLoggedIn(){
+  try{
+    var s=localStorage.getItem(SESSION_KEY); if(!s) return false;
+    var d=JSON.parse(s);
+    return !!(d.loginTime && Date.now()-d.loginTime < SESSION_DAYS*24*3600*1000);
+  }catch(e){ return false; }
+}
+function colorOf(c){ return COLORS[c]||COLORS.indigo; }
+function softOf(c){ return SOFT[c]||SOFT.indigo; }
+function stripHtml(html){ var d=document.createElement('div'); d.innerHTML=html||''; return d.textContent||''; }
+function sanitizeHtml(html){
+  try{
+    var doc=new DOMParser().parseFromString('<div>'+(html||'')+'</div>','text/html');
+    var root=doc.body.firstChild;
+    var bad=root.querySelectorAll('script,style,iframe,object,embed,link,meta,form,input,button');
+    for(var i=0;i<bad.length;i++) bad[i].parentNode.removeChild(bad[i]);
+    var all=root.querySelectorAll('*');
+    for(var j=0;j<all.length;j++){
+      var attrs=Array.prototype.slice.call(all[j].attributes||[]);
+      for(var k=0;k<attrs.length;k++){
+        var n=attrs[k].name.toLowerCase(), v=(attrs[k].value||'').trim().toLowerCase();
+        if(n.indexOf('on')===0 || ((n==='href'||n==='src') && v.indexOf('javascript:')===0)) all[j].removeAttribute(attrs[k].name);
+      }
+    }
+    return root.innerHTML;
+  }catch(e){ return esc(html||''); }
+}
+
+try{
+  if(window.supabase && window.supabase.createClient) supabase=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
+}catch(e){ console.error('Supabase 初始化失败',e); }
+
+// ==================== 登录 ====================
+function showLogin(){ $('authScreen').style.display='flex'; $('app').style.display='none'; }
+function showApp(){ $('authScreen').style.display='none'; $('app').style.display='block'; }
+
+async function doLogin(){
+  if(!supabase){ $('authErr').textContent='组件加载失败，请检查网络后刷新'; return; }
+  var pw=$('authPassword').value;
+  if(!pw){ $('authErr').textContent='请输入登录密码'; return; }
+  $('authBtn').disabled=true; $('authBtn').textContent='验证中…'; $('authErr').textContent='';
+  try{
+    var res=await supabase.rpc('verify_notes_login',{p_password:pw});
+    if(res.error){ $('authErr').textContent=res.error.message||'验证失败'; }
+    else if(res.data===true){
+      localStorage.setItem(SESSION_KEY,JSON.stringify({loginTime:Date.now()}));
+      $('authPassword').value=''; showApp(); loadCards();
+    }else{
+      $('authErr').textContent='密码错误，请重试'; $('authPassword').select();
+    }
+  }catch(e){ $('authErr').textContent='连接失败，请检查网络'; }
+  finally{ $('authBtn').disabled=false; $('authBtn').textContent='进入笔记'; }
+}
+$('authBtn').addEventListener('click',doLogin);
+$('authPassword').addEventListener('keydown',function(e){ if(e.key==='Enter') doLogin(); });
+$('logoutBtn').addEventListener('click',function(){
+  if(!confirm('确认退出笔记？')) return;
+  localStorage.removeItem(SESSION_KEY); cards=[]; byId={}; childrenMap={}; showLogin();
+});
+
+// ==================== 修改密码 ====================
+$('changePwBtn').addEventListener('click',function(){
+  $('oldPw').value=''; $('newPw').value=''; $('newPw2').value=''; $('pwErr').textContent='';
+  $('pwModal').classList.add('show'); $('oldPw').focus();
+});
+$('pwCancel').addEventListener('click',function(){ $('pwModal').classList.remove('show'); });
+$('pwModal').addEventListener('click',function(e){ if(e.target===this) this.classList.remove('show'); });
+$('pwSave').addEventListener('click',async function(){
+  var oldPw=$('oldPw').value, p1=$('newPw').value, p2=$('newPw2').value;
+  if(!oldPw||!p1){ $('pwErr').textContent='请填写当前密码和新密码'; return; }
+  if(p1.length<4){ $('pwErr').textContent='新密码至少 4 位'; return; }
+  if(p1!==p2){ $('pwErr').textContent='两次输入的新密码不一致'; return; }
+  this.disabled=true; $('pwErr').textContent='';
+  try{
+    var res=await supabase.rpc('change_notes_password',{p_old:oldPw,p_new:p1});
+    if(res.error||res.data!==true) $('pwErr').textContent='当前密码错误，或修改失败';
+    else{ $('pwModal').classList.remove('show'); toast('密码已修改'); }
+  }catch(e){ $('pwErr').textContent='连接失败，请重试'; }
+  finally{ this.disabled=false; }
+});
+
+// ==================== 数据 ====================
+async function loadCards(){
+  if(!isLoggedIn()) return;
+  var res=await supabase.from('note_cards').select('*')
+    .order('sort_order',{ascending:true}).order('created_at',{ascending:true});
+  if(res.error){
+    var m=res.error.message||'';
+    if(res.error.code==='42P01' || m.indexOf('note_cards')>=0){
+      $('setupTip').style.display='block';
+      $('setupTip').innerHTML='<b>数据表尚未创建</b><br>请在 Supabase 控制台 → SQL Editor 中执行项目内的 <code>notes.sql</code>，然后刷新本页。';
+    }else{ toast('加载笔记失败：'+m); }
+    $('cardTree').innerHTML=''; return;
+  }
+  $('setupTip').style.display='none';
+  cards=res.data||[]; buildMaps(); render();
+}
+function buildMaps(){
+  byId={}; childrenMap={};
+  cards.forEach(function(c){ byId[c.id]=c; childrenMap[c.id]=[]; });
+  cards.forEach(function(c){ if(c.parent_id && byId[c.parent_id]) childrenMap[c.parent_id].push(c); });
+  Object.keys(childrenMap).forEach(function(k){
+    childrenMap[k].sort(function(a,b){ return (a.sort_order-b.sort_order) || (a.created_at<b.created_at?-1:1); });
+  });
+}
+function roots(){ return cards.filter(function(c){ return !c.parent_id || !byId[c.parent_id]; }); }
+function descendants(id){
+  var out=[]; (childrenMap[id]||[]).forEach(function(ch){ out.push(ch); out=out.concat(descendants(ch.id)); }); return out;
+}
+function pathOf(card){
+  var parts=[], cur=card, guard=0;
+  while(cur && guard++<20){ parts.unshift(cur.icon+' '+cur.title); cur=cur.parent_id?byId[cur.parent_id]:null; }
+  return parts.join(' / ');
+}
+
+// ==================== 渲染 ====================
+function render(){
+  renderSidebar();
+  var list=[], flat=false;
+  if(searchQuery){
+    var q=searchQuery.toLowerCase();
+    list=cards.filter(function(c){ return (c.title+' '+stripHtml(c.content)).toLowerCase().indexOf(q)>=0; })
+      .sort(function(a,b){ return a.updated_at<b.updated_at?1:-1; });
+    flat=true; $('hint').textContent='找到 '+list.length+' 张相关卡片';
+  }else if(currentView==='recent'){
+    list=cards.slice().sort(function(a,b){ return a.updated_at<b.updated_at?1:-1; }).slice(0,30);
+    flat=true; $('hint').textContent='按最后修改时间排序，显示最近 30 张';
+  }else if(currentView==='all'){
+    list=roots(); $('hint').textContent=cards.length?('共 '+cards.length+' 张卡片'):'';
+  }else{
+    var target=byId[currentView]; list=target?[target]:roots();
+    $('hint').textContent=target?('「'+target.title+'」下共 '+(1+descendants(target.id).length)+' 张卡片'):'';
+  }
+  $('crumb').innerHTML = searchQuery ? '🔍 搜索：<b>'+esc(searchQuery)+'</b>'
+    : currentView==='all' ? '📚 <b>全部笔记</b>'
+    : currentView==='recent' ? '🕘 <b>最近更新</b>'
+    : '📓 '+esc(pathOf(list[0]||{title:''}));
+  $('cardTree').innerHTML = list.length
+    ? list.map(function(c){ return renderNode(c,flat); }).join('')
+    : '<div class="empty"><div class="e-icon">🗒️</div><h3>'+(searchQuery?'没有找到相关笔记':'这里还没有卡片')+'</h3><p>'+(searchQuery?'换个关键词试试':'点击右上角「新建卡片」开始记录')+'</p></div>';
+  $('addBtn').textContent = (currentView!=='all'&&currentView!=='recent'&&!searchQuery) ? '＋ 新建子卡片' : '＋ 新建卡片';
+}
+function renderSidebar(){
+  document.querySelectorAll('.side-item').forEach(function(b){ b.classList.toggle('active',b.dataset.view===currentView && !searchQuery); });
+  $('notebookList').innerHTML=roots().map(function(c){
+    var n=descendants(c.id).length;
+    return '<button class="side-item'+(currentView===String(c.id)?' active':'')+'" data-view="'+c.id+'">'+
+      '<span class="si-icon">'+esc(c.icon)+'</span><span class="si-name">'+esc(c.title)+'</span>'+
+      (n?'<span class="si-count">'+n+'</span>':'')+'</button>';
+  }).join('') || '<div style="font-size:12px;color:var(--muted);padding:6px 10px">还没有笔记本</div>';
+}
+function renderNode(card,flat){
+  var kids=flat?[]:(childrenMap[card.id]||[]);
+  var col=colorOf(card.color), soft=softOf(card.color);
+  var path = flat && searchQuery ? '<div class="search-path">'+esc(pathOf(card))+'</div>' : '';
+  var h='<div class="node'+(collapsed[card.id]?' collapsed':'')+'" data-id="'+card.id+'" style="--bar:'+col+';--soft:'+soft+'">';
+  h+='<div class="node-main"><div class="node-head">';
+  h+='<button class="fold-btn" data-act="fold" title="折叠 / 展开">▾</button>';
+  h+='<button class="node-icon" data-act="style" title="图标与颜色">'+esc(card.icon)+'</button>';
+  h+='<input class="title-input" data-act="title" value="'+esc(card.title)+'" aria-label="卡片标题">';
+  h+= kids.length ? '<span class="child-count">'+kids.length+'</span>' : '';
+  h+='<div class="node-actions">';
+  h+='<button data-act="child" title="新建子卡片">＋</button>';
+  h+='<button data-act="up" title="上移">↑</button>';
+  h+='<button data-act="down" title="下移">↓</button>';
+  h+='<button data-act="delete" title="删除">🗑</button>';
+  h+='</div></div>';
+  h+='<div class="node-body">'+path+
+     '<div class="format-bar">'+
+     '<button data-cmd="bold" title="加粗"><b>B</b></button>'+
+     '<button data-cmd="italic" title="斜体"><i>I</i></button>'+
+     '<button data-cmd="underline" title="下划线"><u>U</u></button>'+
+     '<button data-cmd="insertUnorderedList" title="项目符号">• 列表</button>'+
+     '<button data-cmd="insertOrderedList" title="编号">1. 列表</button>'+
+     '<button data-cmd="todo" title="待办事项">☐ 待办</button>'+
+     '</div>'+
+     '<div class="editor" contenteditable="true" data-placeholder="在这里写点什么…">'+sanitizeHtml(card.content)+'</div>'+
+     '<div class="save-row"><span class="save-state">已保存</span><span>'+fmtTime(card.updated_at)+'</span></div>'+
+     '</div></div>';
+  if(kids.length) h+='<div class="children">'+kids.map(function(k){ return renderNode(k,false); }).join('')+'</div>';
+  h+='</div>'; return h;
+}
+function fmtTime(ts){
+  if(!ts) return '';
+  var d=new Date(ts); if(isNaN(d.getTime())) return '';
+  var now=new Date(), same=d.toDateString()===now.toDateString();
+  var t=d.getHours().toString().padStart(2,'0')+':'+d.getMinutes().toString().padStart(2,'0');
+  return (same?'今天 ':(d.getMonth()+1)+'/'+d.getDate()+' ')+t;
+}
+function setSaveState(id,state,msg){
+  var node=document.querySelector('.node[data-id="'+id+'"] .save-state'); if(!node) return;
+  node.className='save-state'+(state==='saved'?'':(' '+state));
+  node.textContent= state==='saving'?'保存中…':state==='error'?(msg||'保存失败，继续输入可重试'):'已保存';
+}
+
+// ==================== 保存 ====================
+function scheduleSave(id){
+  clearTimeout(saveTimers[id]); setSaveState(id,'saving');
+  saveTimers[id]=setTimeout(function(){ saveCard(id); },700);
+}
+async function saveCard(id){
+  var c=byId[id]; if(!c||!isLoggedIn()) return;
+  clearTimeout(saveTimers[id]); delete saveTimers[id];
+  var patch={title:c.title||'未命名卡片',content:c.content,icon:c.icon,color:c.color};
+  var res=await supabase.from('note_cards').update(patch).eq('id',id);
+  if(res.error){ setSaveState(id,'error'); toast('保存失败：'+res.error.message); }
+  else{ c.updated_at=new Date().toISOString(); setSaveState(id,'saved'); }
+}
+function saveAll(){ Object.keys(saveTimers).forEach(function(id){ clearTimeout(saveTimers[id]); saveCard(id); }); }
+
+// ==================== 交互 ====================
+document.addEventListener('click',function(e){
+  var side=e.target.closest('.side-item');
+  if(side && side.dataset.view){
+    currentView=side.dataset.view; searchQuery=''; $('searchInput').value=''; $('searchBox').classList.remove('show');
+    closeSidebar(); render(); return;
+  }
+  var act=e.target.closest('[data-act]'); if(!act) return;
+  var node=act.closest('.node'); if(!node) return;
+  var id=Number(node.dataset.id), c=byId[id]; if(!c) return;
+  var a=act.dataset.act;
+  if(a==='fold'){ collapsed[id]=!collapsed[id]; node.classList.toggle('collapsed'); }
+  else if(a==='child'){ addCard(id); }
+  else if(a==='up'){ moveCard(id,-1); }
+  else if(a==='down'){ moveCard(id,1); }
+  else if(a==='delete'){ deleteCard(id); }
+  else if(a==='style'){ openStyle(id); }
+  else if(act.dataset.cmd){
+    e.preventDefault();
+    if(act.dataset.cmd==='todo') document.execCommand('insertText',false,'☐ ');
+    else document.execCommand(act.dataset.cmd,false,null);
+  }
+});
+document.addEventListener('mousedown',function(e){ if(e.target.closest('.format-bar button')) e.preventDefault(); });
+document.addEventListener('input',function(e){
+  var node=e.target.closest('.node'); if(!node) return;
+  var c=byId[Number(node.dataset.id)]; if(!c) return;
+  if(e.target.classList.contains('title-input')){ c.title=e.target.value; scheduleSave(c.id); }
+  else if(e.target.classList.contains('editor')){ c.content=sanitizeHtml(e.target.innerHTML); scheduleSave(c.id); }
+});
+document.addEventListener('keydown',function(e){
+  if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='s'){ e.preventDefault(); saveAll(); toast('已提交保存'); }
+  if(e.target.classList.contains('title-input') && e.key==='Enter'){ e.preventDefault(); e.target.blur(); }
+});
+document.addEventListener('paste',function(e){
+  var ed=e.target.closest && e.target.closest('.editor'); if(!ed) return;
+  e.preventDefault();
+  var text=(e.clipboardData||window.clipboardData).getData('text/plain');
+  document.execCommand('insertText',false,text);
+});
+document.addEventListener('focusout',function(e){
+  if(e.target.classList.contains('title-input')){
+    var node=e.target.closest('.node'), c=node&&byId[Number(node.dataset.id)];
+    if(c && !c.title.trim()){ c.title='未命名卡片'; e.target.value=c.title; scheduleSave(c.id); }
+  }
+});
+
+async function addCard(parentId){
+  if(!isLoggedIn()) return;
+  var sibs=parentId?(childrenMap[parentId]||[]):roots();
+  var order=sibs.length?Math.max.apply(null,sibs.map(function(x){return x.sort_order||0;}))+1:0;
+  var row={parent_id:parentId||null,title:'未命名卡片',content:'',icon:'📝',color:'indigo',sort_order:order};
+  var res=await supabase.from('note_cards').insert(row).select().single();
+  if(res.error){ toast('新建失败：'+res.error.message); return; }
+  cards.push(res.data);
+  if(parentId) collapsed[parentId]=false;
+  buildMaps(); render();
+  setTimeout(function(){
+    var inp=document.querySelector('.node[data-id="'+res.data.id+'"] > .node-main .title-input');
+    if(inp){ inp.scrollIntoView({block:'center',behavior:'smooth'}); inp.focus(); inp.select(); }
+  },60);
+}
+async function deleteCard(id){
+  var c=byId[id]; if(!c) return;
+  var n=descendants(id).length;
+  if(!confirm('删除「'+c.title+'」'+(n?('及其 '+n+' 张子卡片'):'')+'？\n此操作不可恢复。')) return;
+  var res=await supabase.from('note_cards').delete().eq('id',id);
+  if(res.error){ toast('删除失败：'+res.error.message); return; }
+  var gone={}; [c].concat(descendants(id)).forEach(function(x){ gone[x.id]=1; });
+  cards=cards.filter(function(x){ return !gone[x.id]; });
+  if(gone[currentView]) currentView='all';
+  buildMaps(); render(); toast('已删除');
+}
+async function moveCard(id,dir){
+  var c=byId[id]; if(!c) return;
+  var sibs=(c.parent_id?(childrenMap[c.parent_id]||[]):roots()).slice();
+  var i=sibs.findIndex(function(x){ return x.id===id; }), j=i+dir;
+  if(j<0||j>=sibs.length) return;
+  var other=sibs[j], a=c.sort_order, b=other.sort_order;
+  c.sort_order=b; other.sort_order=a; buildMaps(); render();
+  var r1=await supabase.from('note_cards').update({sort_order:b}).eq('id',id);
+  var r2=await supabase.from('note_cards').update({sort_order:a}).eq('id',other.id);
+  if(r1.error||r2.error){ toast('排序保存失败，正在重新载入'); loadCards(); }
+}
+
+// ==================== 样式弹窗 ====================
+function openStyle(id){
+  styleId=id; var c=byId[id]; if(!c) return;
+  $('emojiGrid').innerHTML=EMOJIS.map(function(x){ return '<button class="'+(x===c.icon?'sel':'')+'" data-emoji="'+esc(x)+'">'+x+'</button>'; }).join('');
+  $('colorRow').innerHTML=Object.keys(COLORS).map(function(k){ return '<button class="'+(k===c.color?'sel':'')+'" data-color="'+k+'" title="'+k+'" style="background:'+COLORS[k]+'"></button>'; }).join('');
+  $('styleModal').classList.add('show');
+}
+$('emojiGrid').addEventListener('click',function(e){
+  var b=e.target.closest('[data-emoji]'); if(!b||!styleId) return;
+  byId[styleId].icon=b.dataset.emoji; saveCard(styleId); openStyle(styleId); render();
+});
+$('colorRow').addEventListener('click',function(e){
+  var b=e.target.closest('[data-color]'); if(!b||!styleId) return;
+  byId[styleId].color=b.dataset.color; saveCard(styleId); openStyle(styleId); render();
+});
+$('styleCloseBtn').addEventListener('click',function(){ $('styleModal').classList.remove('show'); });
+$('styleModal').addEventListener('click',function(e){ if(e.target===this) this.classList.remove('show'); });
+
+// ==================== 工具栏 ====================
+$('addBtn').addEventListener('click',function(){
+  if(searchQuery){ searchQuery=''; $('searchInput').value=''; $('searchBox').classList.remove('show'); }
+  var p=(currentView!=='all'&&currentView!=='recent')?Number(currentView):null;
+  addCard(p);
+});
+$('addRootBtn').addEventListener('click',function(e){ e.stopPropagation(); addCard(null); });
+$('searchBtn').addEventListener('click',function(){
+  $('searchBox').classList.toggle('show');
+  if($('searchBox').classList.contains('show')) $('searchInput').focus();
+  else{ searchQuery=''; $('searchInput').value=''; render(); }
+});
+$('searchInput').addEventListener('input',function(){ searchQuery=this.value.trim(); render(); });
+$('collapseAllBtn').addEventListener('click',function(){
+  var anyOpen=cards.some(function(c){ return childrenMap[c.id]&&childrenMap[c.id].length&&!collapsed[c.id]; });
+  cards.forEach(function(c){ collapsed[c.id]=anyOpen; });
+  render(); this.textContent=anyOpen?'展开全部':'折叠全部';
+});
+function closeSidebar(){ $('sidebar').classList.remove('open'); $('sideMask').classList.remove('show'); }
+$('menuBtn').addEventListener('click',function(){ $('sidebar').classList.toggle('open'); $('sideMask').classList.toggle('show'); });
+$('sideMask').addEventListener('click',closeSidebar);
+window.addEventListener('beforeunload',function(){ if(Object.keys(saveTimers).length) saveAll(); });
+
+// ==================== 启动 ====================
+$('loadingOverlay').style.display='none';
+if(!supabase){ showLogin(); $('authErr').textContent='组件加载失败，请检查网络后刷新'; }
+else if(isLoggedIn()){ showApp(); loadCards(); }
+else{ showLogin(); }
+})();
+</script>
+</body>
+</html>
