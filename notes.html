@@ -554,6 +554,22 @@ $('pageList').addEventListener('click',function(e){
   $('app').classList.add('show-editor'); renderAll();
 });
 document.addEventListener('click',function(e){
+  // 富文本工具栏：按钮带 data-cmd，需先处理（否则会被下面的 data-act 判断拦截）
+  var cmdBtn=e.target.closest('[data-cmd]');
+  if(cmdBtn){
+    e.preventDefault();
+    if(!activePage) return;
+    var ed=$('docEditor');
+    if(!ed.contains(document.activeElement)) ed.focus();
+    var cmd=cmdBtn.dataset.cmd;
+    if(cmd==='todo') document.execCommand('insertText',false,'☐ ');
+    else if(cmd==='table') document.execCommand('insertHTML',false,'<table><tbody><tr><td>时间</td><td>里程（KM）</td><td>所做项目及费用</td></tr><tr><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr></tbody></table><p><br></p>');
+    else if(cmd==='h2') document.execCommand('formatBlock',false,'<h2>');
+    else document.execCommand(cmd,false,null);
+    var cur=byId[activePage];
+    if(cur){ cur.content=sanitizeHtml(ed.innerHTML); scheduleSave(cur.id); }
+    return;
+  }
   var act=e.target.closest('[data-act]'); if(!act) return;
   var a=act.dataset.act;
   if(a==='add-section'){ addCard(null); return; }
@@ -572,14 +588,6 @@ document.addEventListener('click',function(e){
     return;
   }
   if(a==='style-sec'||a==='style-page'){ openStyle(id); return; }
-  if(act.dataset.cmd){
-    e.preventDefault();
-    var cmd=act.dataset.cmd;
-    if(cmd==='todo') document.execCommand('insertText',false,'☐ ');
-    else if(cmd==='table') document.execCommand('insertHTML',false,'<table><tbody><tr><td>时间</td><td>里程（KM）</td><td>所做项目及费用</td></tr><tr><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr></tbody></table><p><br></p>');
-    else if(cmd==='h2') document.execCommand('formatBlock',false,'h2');
-    else document.execCommand(cmd,false,null);
-  }
 });
 document.addEventListener('mousedown',function(e){ if(e.target.closest('.format-bar button')) e.preventDefault(); });
 $('docTitle').addEventListener('input',function(){
