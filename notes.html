@@ -122,6 +122,12 @@ button{cursor:pointer}
 .doc-editor th{background:var(--bg);font-weight:600}
 .doc-editor h2,.doc-editor h3{margin:14px 0 6px;line-height:1.4}
 .doc-editor blockquote{border-left:3px solid var(--primary);padding-left:12px;color:var(--muted);margin:10px 0}
+.table-toolbar{display:none;align-items:center;gap:5px;flex-wrap:wrap;padding:6px 8px;margin:-3px 0 12px;border:1px dashed var(--primary);border-radius:9px;background:var(--primary-soft)}
+.table-toolbar.show{display:flex}
+.table-toolbar .tt-label{font-size:11px;color:var(--primary);font-weight:600;margin-right:4px}
+.table-toolbar button{border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:6px;padding:3px 7px;font-size:11px}
+.table-toolbar button:hover{background:var(--primary);color:#fff;border-color:var(--primary)}
+.table-toolbar button.danger:hover{background:#dc2626;border-color:#dc2626}
 .empty-editor{text-align:center;padding:110px 20px;color:var(--muted)}
 .empty-editor .e-icon{font-size:54px;margin-bottom:14px}
 .empty-editor h3{font-size:18px;color:var(--text);margin-bottom:6px}
@@ -141,6 +147,14 @@ button{cursor:pointer}
 .color-row{display:flex;gap:9px;flex-wrap:wrap}
 .color-row button{width:30px;height:30px;border-radius:50%;border:3px solid transparent}
 .color-row button.sel{border-color:var(--text)}
+.tbl-grid{display:grid;grid-template-columns:repeat(8,14px);gap:3px;width:max-content}
+.tbl-grid button{width:14px;height:14px;border:1px solid var(--border);border-radius:2px;background:var(--card);padding:0}
+.tbl-grid button.on{background:var(--primary);border-color:var(--primary)}
+.tbl-info{font-size:12px;color:var(--primary);font-weight:600;margin-top:9px;text-align:center}
+.tbl-inputs{display:flex;gap:12px;align-items:center;margin-top:12px;flex-wrap:wrap}
+.tbl-inputs label{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:5px}
+.tbl-inputs input[type=number]{width:54px;padding:5px 6px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text);text-align:center;outline:none}
+.tbl-inputs input[type=checkbox]{width:auto}
 .modal-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
 .modal-err{color:#dc2626;font-size:12px;min-height:18px;text-align:center;margin-top:6px}
 #toast{position:fixed;left:50%;bottom:calc(30px + var(--safe-b));transform:translateX(-50%) translateY(20px);background:#1e293b;color:#fff;padding:11px 18px;border-radius:11px;font-size:13px;z-index:500;opacity:0;pointer-events:none;transition:.25s;max-width:88vw;text-align:center;box-shadow:var(--shadow-lg)}
@@ -246,6 +260,16 @@ button{cursor:pointer}
             <button data-cmd="table" title="插入表格">▦ 表格</button>
             <span class="save-state" id="saveState">已保存</span>
           </div>
+          <div class="table-toolbar" id="tableToolbar">
+            <span class="tt-label" id="tablePos">表格工具</span>
+            <button data-tbl="rowAbove" title="上方插入一行">↑行</button>
+            <button data-tbl="rowBelow" title="下方插入一行">↓行</button>
+            <button data-tbl="colLeft" title="左侧插入一列">←列</button>
+            <button data-tbl="colRight" title="右侧插入一列">→列</button>
+            <button data-tbl="rowDel" title="删除当前行">✕行</button>
+            <button data-tbl="colDel" title="删除当前列">✕列</button>
+            <button data-tbl="tableDel" class="danger" title="删除整个表格">🗑表格</button>
+          </div>
           <div class="doc-editor" id="docEditor" contenteditable="true" data-placeholder="在这里写点什么…"></div>
         </div>
       </div>
@@ -262,6 +286,22 @@ button{cursor:pointer}
     <div class="pick-label">标记色</div>
     <div class="color-row" id="colorRow"></div>
     <div class="modal-foot"><button class="btn btn-primary" id="styleCloseBtn">完成</button></div>
+  </div>
+</div>
+
+<!-- 插入表格 -->
+<div class="modal" id="tableModal">
+  <div class="modal-card" style="max-width:330px">
+    <h3>插入表格</h3>
+    <div class="pick-label">鼠标划选行列，点击确认</div>
+    <div class="tbl-grid" id="tableGrid"></div>
+    <div class="tbl-info" id="tableGridInfo">2 行 × 3 列</div>
+    <div class="tbl-inputs">
+      <label>行数 <input id="tblRows" type="number" min="1" max="50" value="2"></label>
+      <label>列数 <input id="tblCols" type="number" min="1" max="20" value="3"></label>
+      <label><input id="tblHeader" type="checkbox" checked> 首行表头</label>
+    </div>
+    <div class="modal-foot"><button class="btn btn-ghost" id="tableCancel">取消</button><button class="btn btn-primary" id="tableInsert">插入表格</button></div>
   </div>
 </div>
 
@@ -452,6 +492,7 @@ function renderEditor(){
   var c=activePage?byId[activePage]:null;
   $('emptyEditor').style.display=c?'none':'block';
   $('editorView').style.display=c?'block':'none';
+  $('tableToolbar').classList.remove('show');
   if(!c) return;
   $('docTitle').value=c.title;
   $('docMeta').textContent='创建于 '+fmtFull(c.created_at)+'　·　更新于 '+fmtFull(c.updated_at);
@@ -562,14 +603,16 @@ document.addEventListener('click',function(e){
     var ed=$('docEditor');
     if(!ed.contains(document.activeElement)) ed.focus();
     var cmd=cmdBtn.dataset.cmd;
+    if(cmd==='table'){ openTablePicker(); return; }
     if(cmd==='todo') document.execCommand('insertText',false,'☐ ');
-    else if(cmd==='table') document.execCommand('insertHTML',false,'<table><tbody><tr><td>时间</td><td>里程（KM）</td><td>所做项目及费用</td></tr><tr><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr></tbody></table><p><br></p>');
     else if(cmd==='h2') document.execCommand('formatBlock',false,'<h2>');
     else document.execCommand(cmd,false,null);
     var cur=byId[activePage];
     if(cur){ cur.content=sanitizeHtml(ed.innerHTML); scheduleSave(cur.id); }
     return;
   }
+  var tblBtn=e.target.closest('[data-tbl]');
+  if(tblBtn){ e.preventDefault(); tableAction(tblBtn.dataset.tbl); return; }
   var act=e.target.closest('[data-act]'); if(!act) return;
   var a=act.dataset.act;
   if(a==='add-section'){ addCard(null); return; }
@@ -589,7 +632,7 @@ document.addEventListener('click',function(e){
   }
   if(a==='style-sec'||a==='style-page'){ openStyle(id); return; }
 });
-document.addEventListener('mousedown',function(e){ if(e.target.closest('.format-bar button')) e.preventDefault(); });
+document.addEventListener('mousedown',function(e){ if(e.target.closest('.format-bar button,.table-toolbar button')) e.preventDefault(); });
 $('docTitle').addEventListener('input',function(){
   var c=activePage?byId[activePage]:null; if(!c) return;
   c.title=this.value; scheduleSave(c.id);
@@ -622,6 +665,125 @@ function startRename(el,id){
   input.addEventListener('blur',function(){ commit(true); });
   input.addEventListener('keydown',function(e){ if(e.key==='Enter'){e.preventDefault();commit(true);} if(e.key==='Escape'){e.preventDefault();commit(false);} });
 }
+// ==================== 表格 ====================
+var savedRange=null, pickRows=2, pickCols=3, GRID_MAX=8;
+function saveEditorRange(){
+  var sel=window.getSelection(), ed=$('docEditor');
+  if(sel&&sel.rangeCount&&ed.contains(sel.anchorNode)) savedRange=sel.getRangeAt(0).cloneRange();
+}
+function restoreEditorRange(){
+  var ed=$('docEditor'); ed.focus();
+  var sel=window.getSelection(); if(!sel) return;
+  if(savedRange&&ed.contains(savedRange.commonAncestorContainer)){
+    sel.removeAllRanges(); sel.addRange(savedRange);
+  }else{
+    var r=document.createRange(); r.selectNodeContents(ed); r.collapse(false);
+    sel.removeAllRanges(); sel.addRange(r);
+  }
+}
+function paintTableGrid(){
+  var h='';
+  for(var r=1;r<=GRID_MAX;r++) for(var c=1;c<=GRID_MAX;c++)
+    h+='<button data-r="'+r+'" data-c="'+c+'" class="'+(r<=pickRows&&c<=pickCols?'on':'')+'"></button>';
+  $('tableGrid').innerHTML=h;
+  $('tableGridInfo').textContent=pickRows+' 行 × '+pickCols+' 列';
+}
+function openTablePicker(){
+  if(!activePage){ toast('请先选择一个页面'); return; }
+  saveEditorRange();
+  pickRows=2; pickCols=3;
+  $('tblRows').value=2; $('tblCols').value=3;
+  paintTableGrid();
+  $('tableModal').classList.add('show');
+}
+function insertTable(rows,cols){
+  $('tableModal').classList.remove('show');
+  rows=Math.max(1,Math.min(50,rows||1)); cols=Math.max(1,Math.min(20,cols||1));
+  var header=$('tblHeader').checked, h='<table><tbody>';
+  for(var r=1;r<=rows;r++){
+    h+='<tr>';
+    for(var c=1;c<=cols;c++){
+      var th=header&&r===1;
+      h+='<'+(th?'th':'td')+'>'+(th?'列'+c:'&nbsp;')+'</'+(th?'th':'td')+'>';
+    }
+    h+='</tr>';
+  }
+  h+='</tbody></table><p><br></p>';
+  restoreEditorRange();
+  document.execCommand('insertHTML',false,h);
+  var cur=activePage?byId[activePage]:null;
+  if(cur){ cur.content=sanitizeHtml($('docEditor').innerHTML); scheduleSave(cur.id); }
+}
+$('tableGrid').addEventListener('mouseover',function(e){
+  var b=e.target.closest('button[data-r]'); if(!b) return;
+  var r=Number(b.dataset.r), c=Number(b.dataset.c);
+  if(r===pickRows&&c===pickCols) return;
+  pickRows=r; pickCols=c; paintTableGrid();
+});
+$('tableGrid').addEventListener('click',function(e){
+  var b=e.target.closest('button[data-r]'); if(!b) return;
+  insertTable(Number(b.dataset.r),Number(b.dataset.c));
+});
+function syncGridFromInputs(){
+  pickRows=Math.max(1,Math.min(50,parseInt($('tblRows').value,10)||1));
+  pickCols=Math.max(1,Math.min(20,parseInt($('tblCols').value,10)||1));
+  paintTableGrid();
+}
+$('tblRows').addEventListener('input',syncGridFromInputs);
+$('tblCols').addEventListener('input',syncGridFromInputs);
+$('tableInsert').addEventListener('click',function(){ syncGridFromInputs(); insertTable(pickRows,pickCols); });
+$('tableCancel').addEventListener('click',function(){ $('tableModal').classList.remove('show'); });
+$('tableModal').addEventListener('click',function(e){ if(e.target===this) this.classList.remove('show'); });
+
+function currentTableCell(){
+  var sel=window.getSelection();
+  if(!sel||!sel.rangeCount) return null;
+  var n=sel.anchorNode, el=n&&(n.nodeType===1?n:n.parentElement);
+  var cell=el&&el.closest?el.closest('td,th'):null;
+  return (cell&&$('docEditor').contains(cell))?cell:null;
+}
+function updateTableToolbar(){
+  var bar=$('tableToolbar'), cell=null;
+  if($('editorView').style.display!=='none') cell=currentTableCell();
+  if(!cell){ bar.classList.remove('show'); return; }
+  var tr=cell.parentElement, table=tr.closest('table');
+  if(!table){ bar.classList.remove('show'); return; }
+  var ri=Array.prototype.indexOf.call(tr.parentNode.children,tr)+1;
+  var ci=Array.prototype.indexOf.call(tr.children,cell)+1;
+  $('tablePos').textContent='表格 · 第'+ri+'行 第'+ci+'列（共'+table.rows.length+'行）';
+  bar.classList.add('show');
+}
+function tableAction(action){
+  var cell=currentTableCell(); if(!cell) return;
+  var tr=cell.parentElement, table=tr.closest('table'); if(!table) return;
+  var ci=Array.prototype.indexOf.call(tr.children,cell);
+  var blank=function(tag){ var x=document.createElement(tag); x.innerHTML='&nbsp;'; return x; };
+  if(action==='rowAbove'||action==='rowBelow'){
+    var nr=document.createElement('tr');
+    for(var i=0;i<tr.children.length;i++) nr.appendChild(blank('td'));
+    tr.parentNode.insertBefore(nr,action==='rowAbove'?tr:tr.nextSibling);
+  }else if(action==='colLeft'||action==='colRight'){
+    for(var j=0;j<table.rows.length;j++){
+      var row=table.rows[j], ref=row.children[ci+(action==='colRight'?1:0)]||null;
+      row.insertBefore(blank(row.children[ci]&&row.children[ci].tagName==='TH'?'th':'td'),ref);
+    }
+  }else if(action==='rowDel'){
+    if(table.rows.length<=1){ toast('表格至少保留一行'); return; }
+    tr.remove();
+  }else if(action==='colDel'){
+    if(table.rows[0].cells.length<=1){ toast('表格至少保留一列'); return; }
+    for(var k=0;k<table.rows.length;k++){ var cc=table.rows[k].children[ci]; if(cc) cc.remove(); }
+  }else if(action==='tableDel'){
+    table.remove(); $('tableToolbar').classList.remove('show');
+  }
+  var cur=activePage?byId[activePage]:null;
+  if(cur){ cur.content=sanitizeHtml($('docEditor').innerHTML); scheduleSave(cur.id); }
+  updateTableToolbar();
+}
+document.addEventListener('selectionchange',function(){
+  if($('app')&&$('app').style.display!=='none') updateTableToolbar();
+});
+
 // ==================== 样式弹窗 ====================
 function openStyle(id){
   styleId=id; var c=byId[id]; if(!c) return;
