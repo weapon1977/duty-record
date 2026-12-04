@@ -120,6 +120,10 @@ button{cursor:pointer}
 .doc-editor table{border-collapse:collapse;width:100%;margin:14px 0;font-size:14px}
 .doc-editor td,.doc-editor th{border:1px solid var(--border);padding:7px 10px;vertical-align:top;min-width:64px}
 .doc-editor th{background:var(--bg);font-weight:600}
+.doc-editor table.col-fixed{table-layout:fixed}
+.doc-editor tr:first-child>td,.doc-editor tr:first-child>th{position:relative}
+.doc-editor tr:first-child>td:after,.doc-editor tr:first-child>th:after{content:"";position:absolute;right:-3px;top:8%;height:84%;width:6px;cursor:col-resize;z-index:2}
+.doc-editor tr:first-child>td:hover:after,.doc-editor tr:first-child>th:hover:after{background:var(--primary);opacity:.4;border-radius:3px}
 .doc-editor h2,.doc-editor h3{margin:14px 0 6px;line-height:1.4}
 .doc-editor blockquote{border-left:3px solid var(--primary);padding-left:12px;color:var(--muted);margin:10px 0}
 .table-toolbar{display:none;align-items:center;gap:5px;flex-wrap:wrap;padding:6px 8px;margin:-3px 0 12px;border:1px dashed var(--primary);border-radius:9px;background:var(--primary-soft)}
@@ -269,6 +273,7 @@ button{cursor:pointer}
             <button data-tbl="rowDel" title="删除当前行">✕行</button>
             <button data-tbl="colDel" title="删除当前列">✕列</button>
             <button data-tbl="tableDel" class="danger" title="删除整个表格">🗑表格</button>
+            <button data-tbl="autoWidth" title="按内容自动适应列宽">↔ 自适应</button>
           </div>
           <div class="doc-editor" id="docEditor" contenteditable="true" data-placeholder="在这里写点什么…"></div>
         </div>
@@ -775,6 +780,10 @@ function tableAction(action){
     for(var k=0;k<table.rows.length;k++){ var cc=table.rows[k].children[ci]; if(cc) cc.remove(); }
   }else if(action==='tableDel'){
     table.remove(); $('tableToolbar').classList.remove('show');
+  }else if(action==='autoWidth'){
+    table.classList.remove('col-fixed');
+    for(var w=0;w<table.rows.length;w++) for(var x=0;x<table.rows[w].cells.length;x++) table.rows[w].cells[x].style.width='';
+    toast('已按内容自动适应列宽');
   }
   var cur=activePage?byId[activePage]:null;
   if(cur){ cur.content=sanitizeHtml($('docEditor').innerHTML); scheduleSave(cur.id); }
@@ -782,6 +791,49 @@ function tableAction(action){
 }
 document.addEventListener('selectionchange',function(){
   if($('app')&&$('app').style.display!=='none') updateTableToolbar();
+});
+
+// 列宽：在表格第一行单元格右边缘拖动；无拖拽时显示列缩放光标
+var colDrag=null;
+function colEdgeAt(e){
+  var el=e.target&&e.target.closest?e.target.closest('td,th'):null;
+  if(!el||!$('docEditor').contains(el)) return null;
+  var row=el.parentElement, table=row.closest('table');
+  if(!table||row!==table.rows[0]) return null;
+  var rect=el.getBoundingClientRect();
+  if(e.clientY<rect.top||e.clientY>rect.bottom) return null;
+  if(Math.abs(e.clientX-rect.right)>6) return null;
+  return {table:table,ci:Array.prototype.indexOf.call(row.cells,el),startX:e.clientX,startW:rect.width};
+}
+function beginColDrag(hit){
+  var table=hit.table, first=table.rows[0], ws=[];
+  for(var i=0;i<first.cells.length;i++) ws.push(first.cells[i].getBoundingClientRect().width);
+  table.classList.add('col-fixed');
+  for(var r=0;r<table.rows.length;r++) for(var c=0;c<table.rows[r].cells.length;c++){
+    if(ws[c]) table.rows[r].cells[c].style.width=ws[c]+'px';
+  }
+  colDrag={table:table,ci:hit.ci,startX:hit.startX,startW:hit.startW};
+}
+document.addEventListener('mousemove',function(e){
+  if(!colDrag){
+    var ed=$('docEditor');
+    if(ed&&ed.contains(e.target)) ed.style.cursor=colEdgeAt(e)?'col-resize':'';
+    return;
+  }
+  var w=Math.max(40,colDrag.startW+(e.clientX-colDrag.startX));
+  for(var r=0;r<colDrag.table.rows.length;r++){
+    var cell=colDrag.table.rows[r].cells[colDrag.ci]; if(cell) cell.style.width=w+'px';
+  }
+});
+$('docEditor').addEventListener('mousedown',function(e){
+  var hit=colEdgeAt(e); if(!hit) return;
+  e.preventDefault(); beginColDrag(hit);
+});
+document.addEventListener('mouseup',function(){
+  if(!colDrag) return;
+  colDrag=null; $('docEditor').style.cursor='';
+  var cur=activePage?byId[activePage]:null;
+  if(cur){ cur.content=sanitizeHtml($('docEditor').innerHTML); scheduleSave(cur.id); }
 });
 
 // ==================== 样式弹窗 ====================
