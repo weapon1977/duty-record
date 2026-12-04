@@ -423,7 +423,7 @@ function renderSections(){
       '<span class="sec-bar" style="background:'+colorOf(c.color)+'"></span>'+
       '<span class="sec-icon">'+esc(c.icon)+'</span><span class="sec-title" data-rename="sec">'+esc(c.title)+'</span>'+
       (n?'<span class="sec-count">'+n+'</span>':'')+
-      '<span class="item-actions"><button data-act="style-sec" title="样式">🎨</button><button data-act="del-sec" title="删除">🗑</button></span></div>';
+      '<span class="item-actions"><button data-act="rename-sec" title="重命名">✎</button><button data-act="style-sec" title="样式">🎨</button><button data-act="del-sec" title="删除">🗑</button></span></div>';
   }).join('');
   $('sectionList').innerHTML=h;
 }
@@ -445,7 +445,7 @@ function renderPages(){
     var path=activeSection==='recent'||searchQuery?'<span class="pi-path">'+esc(pathOf(c)||'—')+'</span>':'';
     return '<div class="page-item'+(activePage===c.id?' active':'')+'" data-page="'+c.id+'">'+
       '<span class="pi-icon">'+esc(c.icon)+'</span><span class="pi-main"><span class="pi-title" data-rename="page">'+esc(c.title)+'</span>'+path+'</span>'+
-      '<span class="item-actions"><button data-act="style-page" title="样式">🎨</button><button data-act="del-page" title="删除">🗑</button></span></div>';
+      '<span class="item-actions"><button data-act="rename-page" title="重命名">✎</button><button data-act="style-page" title="样式">🎨</button><button data-act="del-page" title="删除">🗑</button></span></div>';
   }).join(''):'<div class="pane-empty">'+(searchQuery?'没有找到相关页面':'这个分区还没有页面<br>点上面的 ＋ 新建页面')+'</div>';
 }
 function renderEditor(){
@@ -518,17 +518,37 @@ async function moveCard(id,dir){
 }
 
 // ==================== 交互 ====================
+var lastSecClick={id:null,t:0};
 $('sectionList').addEventListener('click',function(e){
   var item=e.target.closest('[data-sec]'); if(!item) return;
-  var sec=item.dataset.sec;
-  activeSection=sec==='recent'?'recent':Number(sec); activePage=null;
+  if(e.target.closest('[data-act]')) return;
+  var sec=item.dataset.sec, now=Date.now();
+  if(sec!=='recent'&&lastSecClick.id===sec&&now-lastSecClick.t<400){
+    lastSecClick.t=0;
+    var rt=item.querySelector('[data-rename="sec"]'); if(rt) startRename(rt,Number(sec));
+    return;
+  }
+  lastSecClick={id:sec,t:now};
+  var val=sec==='recent'?'recent':Number(sec);
+  if(activeSection===val) return;
+  activeSection=val; activePage=null;
   searchQuery=''; $('searchInput').value=''; $('searchBar').classList.remove('show');
   $('app').classList.add('show-pages'); $('app').classList.remove('show-editor');
   closeSidebar(); renderAll();
 });
+var lastPageClick={id:null,t:0};
 $('pageList').addEventListener('click',function(e){
   var item=e.target.closest('[data-page]'); if(!item) return;
-  activePage=Number(item.dataset.page);
+  if(e.target.closest('[data-act]')) return;
+  var pid=Number(item.dataset.page), now=Date.now();
+  if(lastPageClick.id===pid&&now-lastPageClick.t<400){
+    lastPageClick.t=0;
+    var rt=item.querySelector('[data-rename="page"]'); if(rt) startRename(rt,pid);
+    return;
+  }
+  lastPageClick={id:pid,t:now};
+  if(activePage===pid) return;
+  activePage=pid;
   var c=byId[activePage];
   if(c&&c.parent_id&&byId[c.parent_id]) activeSection=c.parent_id;
   $('app').classList.add('show-editor'); renderAll();
@@ -546,6 +566,11 @@ document.addEventListener('click',function(e){
   var id=row.dataset.page?Number(row.dataset.page):(row.dataset.sec==='recent'?null:Number(row.dataset.sec));
   if(id===null) return;
   if(a==='del-sec'||a==='del-page'){ deleteCard(id); return; }
+  if(a==='rename-sec'||a==='rename-page'){
+    var rt=row.querySelector('[data-rename]');
+    if(rt) startRename(rt, id);
+    return;
+  }
   if(a==='style-sec'||a==='style-page'){ openStyle(id); return; }
   if(act.dataset.cmd){
     e.preventDefault();
@@ -575,8 +600,8 @@ document.addEventListener('keydown',function(e){
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){ e.preventDefault(); saveAll(); toast('已提交保存'); }
 });
 
-// 双击标题重命名
-function startRename(el,kind,id){
+// 标题重命名：点 ✎ 按钮或双击标题
+function startRename(el,id){
   var c=byId[id]; if(!c) return;
   var input=document.createElement('input'); input.className='inline-rename'; input.value=c.title;
   el.replaceWith(input); input.focus(); input.select();
@@ -589,15 +614,6 @@ function startRename(el,kind,id){
   input.addEventListener('blur',function(){ commit(true); });
   input.addEventListener('keydown',function(e){ if(e.key==='Enter'){e.preventDefault();commit(true);} if(e.key==='Escape'){e.preventDefault();commit(false);} });
 }
-$('sectionList').addEventListener('dblclick',function(e){
-  var t=e.target.closest('[data-rename="sec"]'); if(!t) return;
-  var row=t.closest('[data-sec]'); if(row.dataset.sec!=='recent') startRename(t,'sec',Number(row.dataset.sec));
-});
-$('pageList').addEventListener('dblclick',function(e){
-  var t=e.target.closest('[data-rename="page"]'); if(!t) return;
-  startRename(t,'page',Number(t.closest('[data-page]').dataset.page));
-});
-
 // ==================== 样式弹窗 ====================
 function openStyle(id){
   styleId=id; var c=byId[id]; if(!c) return;
